@@ -1,0 +1,832 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tableau Interactif de Géologie</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', sans-serif;
+      background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
+      min-height: 100vh;
+      color: #e0e0e0;
+      padding: 20px;
+    }
+
+    h1 {
+      text-align: center;
+      font-size: 2rem;
+      margin-bottom: 8px;
+      color: #f0a500;
+      text-shadow: 0 2px 8px rgba(240,165,0,0.4);
+    }
+
+    .subtitle {
+      text-align: center;
+      color: #aaa;
+      margin-bottom: 24px;
+      font-size: 0.95rem;
+    }
+
+    /* ── Tabs ─────────────────────────────── */
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      justify-content: center;
+      margin-bottom: 24px;
+    }
+
+    .tab-btn {
+      padding: 10px 22px;
+      border: none;
+      border-radius: 24px;
+      background: rgba(255,255,255,0.08);
+      color: #ccc;
+      cursor: pointer;
+      font-size: 0.9rem;
+      transition: all 0.25s;
+    }
+
+    .tab-btn:hover { background: rgba(255,255,255,0.15); }
+    .tab-btn.active {
+      background: #f0a500;
+      color: #1a1a2e;
+      font-weight: 700;
+      box-shadow: 0 4px 14px rgba(240,165,0,0.4);
+    }
+
+    /* ── Search & filter bar ─────────────── */
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      justify-content: center;
+      margin-bottom: 20px;
+    }
+
+    .controls input, .controls select {
+      padding: 10px 16px;
+      border-radius: 8px;
+      border: 1px solid rgba(255,255,255,0.15);
+      background: rgba(255,255,255,0.07);
+      color: #e0e0e0;
+      font-size: 0.9rem;
+      outline: none;
+      min-width: 200px;
+    }
+
+    .controls input::placeholder { color: #888; }
+    .controls input:focus, .controls select:focus {
+      border-color: #f0a500;
+    }
+
+    .controls select option { background: #16213e; }
+
+    /* ── Table wrapper ───────────────────── */
+    .table-wrap {
+      overflow-x: auto;
+      border-radius: 12px;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: rgba(255,255,255,0.04);
+      min-width: 700px;
+    }
+
+    thead th {
+      background: rgba(240,165,0,0.15);
+      color: #f0a500;
+      padding: 14px 18px;
+      text-align: left;
+      font-size: 0.85rem;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      cursor: pointer;
+      user-select: none;
+      white-space: nowrap;
+      border-bottom: 2px solid rgba(240,165,0,0.3);
+    }
+
+    thead th:hover { background: rgba(240,165,0,0.25); }
+    thead th .sort-icon { margin-left: 6px; opacity: 0.5; }
+    thead th.asc .sort-icon::after { content: " ▲"; }
+    thead th.desc .sort-icon::after { content: " ▼"; }
+    thead th:not(.asc):not(.desc) .sort-icon::after { content: " ⇅"; }
+
+    tbody tr {
+      border-bottom: 1px solid rgba(255,255,255,0.06);
+      transition: background 0.18s;
+      cursor: pointer;
+    }
+
+    tbody tr:hover { background: rgba(240,165,0,0.08); }
+    tbody tr.selected { background: rgba(240,165,0,0.18); }
+
+    td {
+      padding: 12px 18px;
+      font-size: 0.9rem;
+      vertical-align: middle;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 12px;
+      font-size: 0.78rem;
+      font-weight: 600;
+    }
+
+    .badge-ignee { background: #ff4e3230; color: #ff7b6b; border: 1px solid #ff4e3240; }
+    .badge-sedimentaire { background: #2196f320; color: #64b5f6; border: 1px solid #2196f340; }
+    .badge-metamorphique { background: #9c27b020; color: #ce93d8; border: 1px solid #9c27b040; }
+
+    .hardness-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .hardness-bar .bar {
+      height: 8px;
+      border-radius: 4px;
+      background: linear-gradient(90deg, #f0a500, #e53935);
+      transition: width 0.4s ease;
+    }
+
+    .hardness-bar span { font-size: 0.82rem; color: #aaa; min-width: 24px; }
+
+    /* ── Detail panel ────────────────────── */
+    .detail-panel {
+      display: none;
+      margin-top: 20px;
+      background: rgba(255,255,255,0.06);
+      border-radius: 12px;
+      padding: 24px;
+      border: 1px solid rgba(240,165,0,0.2);
+      animation: fadeIn 0.3s ease;
+    }
+
+    .detail-panel.visible { display: block; }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(-10px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    .detail-panel h2 { color: #f0a500; margin-bottom: 16px; font-size: 1.4rem; }
+
+    .detail-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 16px;
+    }
+
+    .detail-item label {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #888;
+      display: block;
+      margin-bottom: 4px;
+    }
+
+    .detail-item p { color: #ddd; font-size: 0.95rem; }
+
+    .detail-item.full { grid-column: 1 / -1; }
+
+    .close-btn {
+      float: right;
+      background: none;
+      border: none;
+      color: #888;
+      font-size: 1.4rem;
+      cursor: pointer;
+      line-height: 1;
+    }
+    .close-btn:hover { color: #f0a500; }
+
+    /* ── Stats bar ───────────────────────── */
+    .stats {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      justify-content: center;
+      margin-bottom: 16px;
+    }
+
+    .stat-card {
+      background: rgba(255,255,255,0.06);
+      border-radius: 10px;
+      padding: 12px 20px;
+      text-align: center;
+      min-width: 110px;
+      border: 1px solid rgba(255,255,255,0.08);
+    }
+
+    .stat-card .num { font-size: 1.6rem; font-weight: 700; color: #f0a500; }
+    .stat-card .lbl { font-size: 0.75rem; color: #888; margin-top: 2px; }
+
+    /* ── No results ──────────────────────── */
+    .no-results {
+      text-align: center;
+      padding: 40px;
+      color: #666;
+      font-size: 1rem;
+    }
+
+    /* ── Quiz mode ───────────────────────── */
+    .quiz-section {
+      display: none;
+      margin-top: 20px;
+    }
+
+    .quiz-section.visible { display: block; }
+
+    .quiz-card {
+      background: rgba(255,255,255,0.06);
+      border-radius: 12px;
+      padding: 28px;
+      border: 1px solid rgba(240,165,0,0.2);
+      max-width: 600px;
+      margin: 0 auto;
+      text-align: center;
+    }
+
+    .quiz-card h3 { color: #f0a500; margin-bottom: 18px; font-size: 1.2rem; }
+    .quiz-card .question { font-size: 1.1rem; margin-bottom: 22px; color: #ddd; }
+
+    .quiz-options {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+
+    .quiz-opt {
+      padding: 12px;
+      border-radius: 8px;
+      border: 2px solid rgba(255,255,255,0.12);
+      background: rgba(255,255,255,0.05);
+      cursor: pointer;
+      font-size: 0.9rem;
+      color: #ddd;
+      transition: all 0.2s;
+    }
+
+    .quiz-opt:hover:not(.disabled) { border-color: #f0a500; background: rgba(240,165,0,0.1); }
+    .quiz-opt.correct { border-color: #4caf50; background: rgba(76,175,80,0.15); color: #81c784; }
+    .quiz-opt.wrong { border-color: #f44336; background: rgba(244,67,54,0.1); color: #ef9a9a; }
+    .quiz-opt.disabled { cursor: default; }
+
+    .quiz-feedback { min-height: 28px; font-size: 0.95rem; margin-bottom: 14px; }
+    .quiz-feedback.ok { color: #4caf50; }
+    .quiz-feedback.ko { color: #f44336; }
+
+    .quiz-progress { color: #888; font-size: 0.85rem; margin-bottom: 20px; }
+    .quiz-score { font-size: 1.4rem; color: #f0a500; margin-bottom: 16px; }
+
+    .btn {
+      padding: 10px 24px;
+      border: none;
+      border-radius: 8px;
+      background: #f0a500;
+      color: #1a1a2e;
+      font-weight: 700;
+      cursor: pointer;
+      font-size: 0.95rem;
+      transition: opacity 0.2s;
+    }
+    .btn:hover { opacity: 0.85; }
+    .btn.secondary {
+      background: rgba(255,255,255,0.1);
+      color: #ddd;
+      margin-left: 8px;
+    }
+  </style>
+</head>
+<body>
+
+<h1>🪨 Géologie Interactive</h1>
+<p class="subtitle">Explorez, filtrez et apprenez les roches et minéraux</p>
+
+<!-- Tabs -->
+<div class="tabs">
+  <button class="tab-btn active" onclick="switchTab('tableau')">Tableau</button>
+  <button class="tab-btn" onclick="switchTab('quiz')">Quiz</button>
+</div>
+
+<!-- Stats -->
+<div class="stats" id="statsBar"></div>
+
+<!-- Controls (tableau only) -->
+<div class="controls" id="tableControls">
+  <input type="text" id="searchInput" placeholder="🔍 Rechercher un nom, usage…" oninput="renderTable()" />
+  <select id="typeFilter" onchange="renderTable()">
+    <option value="">Tous les types</option>
+    <option value="Ignée">Ignée</option>
+    <option value="Sédimentaire">Sédimentaire</option>
+    <option value="Métamorphique">Métamorphique</option>
+  </select>
+  <select id="hardnessFilter" onchange="renderTable()">
+    <option value="">Toute dureté</option>
+    <option value="1-3">Douce (1–3)</option>
+    <option value="4-6">Moyenne (4–6)</option>
+    <option value="7-10">Dure (7–10)</option>
+  </select>
+</div>
+
+<!-- Table section -->
+<div id="tableSection">
+  <div class="table-wrap">
+    <table id="geoTable">
+      <thead>
+        <tr>
+          <th onclick="sortBy('nom')" data-col="nom">Nom <span class="sort-icon"></span></th>
+          <th onclick="sortBy('type')" data-col="type">Type <span class="sort-icon"></span></th>
+          <th onclick="sortBy('durete')" data-col="durete">Dureté (Mohs) <span class="sort-icon"></span></th>
+          <th onclick="sortBy('couleur')" data-col="couleur">Couleur <span class="sort-icon"></span></th>
+          <th>Usage principal</th>
+        </tr>
+      </thead>
+      <tbody id="tableBody"></tbody>
+    </table>
+  </div>
+  <div class="no-results" id="noResults" style="display:none">Aucun résultat trouvé.</div>
+
+  <!-- Detail panel -->
+  <div class="detail-panel" id="detailPanel">
+    <button class="close-btn" onclick="closeDetail()">✕</button>
+    <h2 id="detailName"></h2>
+    <div class="detail-grid" id="detailGrid"></div>
+  </div>
+</div>
+
+<!-- Quiz section -->
+<div class="quiz-section" id="quizSection">
+  <div class="quiz-card">
+    <h3 id="quizTitle">Quiz Géologie</h3>
+    <div class="quiz-progress" id="quizProgress"></div>
+    <div class="question" id="quizQuestion"></div>
+    <div class="quiz-options" id="quizOptions"></div>
+    <div class="quiz-feedback" id="quizFeedback"></div>
+    <div id="quizActions"></div>
+  </div>
+</div>
+
+<script>
+// ── Data ──────────────────────────────────────────────────────────────────────
+const data = [
+  {
+    nom: "Granite",
+    type: "Ignée",
+    durete: 7,
+    couleur: "Gris / Rose",
+    usage: "Construction, monuments",
+    composition: "Quartz, Feldspath, Mica",
+    formation: "Refroidissement lent du magma en profondeur",
+    curiosite: "Le granite est la roche la plus répandue dans la croûte continentale.",
+    lieu: "France, Brésil, Inde",
+    texture: "Grenue (cristaux visibles)"
+  },
+  {
+    nom: "Basalte",
+    type: "Ignée",
+    durete: 6,
+    couleur: "Noir / Gris foncé",
+    usage: "Revêtement routier, isolant",
+    composition: "Pyroxène, Plagioclase, Olivine",
+    formation: "Solidification rapide de la lave volcanique",
+    curiosite: "Le basalte forme la majorité des fonds océaniques.",
+    lieu: "Islande, Hawaii, Éthiopie",
+    texture: "Aphyrique (cristaux très fins)"
+  },
+  {
+    nom: "Obsidienne",
+    type: "Ignée",
+    durete: 5.5,
+    couleur: "Noir brillant",
+    usage: "Outils tranchants, bijoux",
+    composition: "Verre volcanique (SiO₂ riche)",
+    formation: "Refroidissement très rapide de la lave",
+    curiosite: "Les Aztèques l'utilisaient pour fabriquer des lames de rasoir.",
+    lieu: "Mexique, Turquie, États-Unis",
+    texture: "Vitreuse (verre naturel)"
+  },
+  {
+    nom: "Calcaire",
+    type: "Sédimentaire",
+    durete: 3,
+    couleur: "Blanc / Beige / Gris",
+    usage: "Ciment, craie, construction",
+    composition: "Calcite (CaCO₃)",
+    formation: "Accumulation de coquilles et squelettes marins",
+    curiosite: "La Tour Eiffel repose sur des fondations en calcaire parisien.",
+    lieu: "France, Égypte, Turquie",
+    texture: "Granulaire fine à grenue"
+  },
+  {
+    nom: "Grès",
+    type: "Sédimentaire",
+    durete: 6,
+    couleur: "Ocre / Rouge / Beige",
+    usage: "Dallage, filtration de l'eau",
+    composition: "Grains de quartz cimentés",
+    formation: "Compaction de sables anciens",
+    curiosite: "Le grès rouge des Vosges est utilisé dans de nombreuses cathédrales alsaciennes.",
+    lieu: "France (Alsace), Jordanie, USA",
+    texture: "Grenue (grains de sable)"
+  },
+  {
+    nom: "Ardoise",
+    type: "Métamorphique",
+    durete: 3,
+    couleur: "Gris bleuté / Noir",
+    usage: "Toiture, tableau scolaire",
+    composition: "Mica, Quartz, Chlorite",
+    formation: "Métamorphisme de schistes argileux",
+    curiosite: "L'Ardèche et l'Anjou en France sont célèbres pour leur production d'ardoise.",
+    lieu: "France, Espagne, Portugal",
+    texture: "Foliée (clivage parfait)"
+  },
+  {
+    nom: "Marbre",
+    type: "Métamorphique",
+    durete: 3,
+    couleur: "Blanc / Coloré (veiné)",
+    usage: "Sculpture, architecture, décoration",
+    composition: "Calcite ou Dolomite recristallisée",
+    formation: "Métamorphisme du calcaire sous chaleur et pression",
+    curiosite: "La statuaire grecque antique et le Taj Mahal sont en marbre blanc.",
+    lieu: "Italie (Carrare), Grèce, Inde",
+    texture: "Granoblastique (cristaux interloqués)"
+  },
+  {
+    nom: "Quartz",
+    type: "Ignée",
+    durete: 7,
+    couleur: "Transparent / Blanc / Violet (améthyste)",
+    usage: "Montres, électronique, bijoux",
+    composition: "Dioxyde de silicium (SiO₂)",
+    formation: "Cristallisation dans les filons hydrothermaux",
+    curiosite: "Les propriétés piézoélectriques du quartz sont exploitées dans les oscillateurs des montres.",
+    lieu: "Monde entier",
+    texture: "Cristalline (cristaux hexagonaux)"
+  },
+  {
+    nom: "Diamant",
+    type: "Métamorphique",
+    durete: 10,
+    couleur: "Transparent / Jaune / Bleu",
+    usage: "Bijoux, outils de coupe industriels",
+    composition: "Carbone pur (C)",
+    formation: "Haute pression dans le manteau terrestre (>150 km)",
+    curiosite: "Le diamant est le minéral naturel le plus dur connu.",
+    lieu: "Afrique du Sud, Botswana, Russie",
+    texture: "Cristal cubique"
+  },
+  {
+    nom: "Gneiss",
+    type: "Métamorphique",
+    durete: 7,
+    couleur: "Gris / Beige (veiné)",
+    usage: "Revêtements, ornement",
+    composition: "Quartz, Feldspath, Mica",
+    formation: "Métamorphisme intense du granite ou des sédiments",
+    curiosite: "Certains gneiss datent de plus de 3,8 milliards d'années (parmi les roches les plus vieilles).",
+    lieu: "Canada, Scandinavie, Écosse",
+    texture: "Foliée (bandes alternées)"
+  },
+  {
+    nom: "Silex",
+    type: "Sédimentaire",
+    durete: 7,
+    couleur: "Gris / Brun / Noir",
+    usage: "Outils préhistoriques, allume-feu",
+    composition: "Silice microcristalline (SiO₂)",
+    formation: "Précipitation chimique dans les calcaires marins",
+    curiosite: "Le silex a permis à l'Homo sapiens de tailler des outils il y a plus de 300 000 ans.",
+    lieu: "France (Normandie), Angleterre, Belgique",
+    texture: "Cryptocristalline (très fine)"
+  },
+  {
+    nom: "Feldspath",
+    type: "Ignée",
+    durete: 6,
+    couleur: "Blanc / Rose / Gris",
+    usage: "Céramique, verre, émail",
+    composition: "Aluminosilicates de K, Na ou Ca",
+    formation: "Cristallisation primaire dans les roches magmatiques",
+    curiosite: "Les feldspaths représentent environ 60 % de la croûte terrestre.",
+    lieu: "Monde entier",
+    texture: "Cristalline"
+  },
+  {
+    nom: "Schiste",
+    type: "Métamorphique",
+    durete: 3.5,
+    couleur: "Gris / Vert / Brun",
+    usage: "Toiture, décoration, ardoise",
+    composition: "Mica, Chlorite, Quartz",
+    formation: "Métamorphisme régional de sédiments argileux",
+    curiosite: "Les paysages des Ardennes sont façonnés par des schistes vieux de 350 millions d'années.",
+    lieu: "France, Belgique, Pays de Galles",
+    texture: "Schisteuse (feuillets fins)"
+  },
+  {
+    nom: "Dolomite",
+    type: "Sédimentaire",
+    durete: 3.5,
+    couleur: "Blanc / Gris / Rose",
+    usage: "Construction, amendement agricole",
+    composition: "CaMg(CO₃)₂",
+    formation: "Remplacement du calcaire par le magnésium",
+    curiosite: "Les Dolomites italiennes, classées UNESCO, sont entièrement formées de cette roche.",
+    lieu: "Italie (Alpes), France, Autriche",
+    texture: "Granulaire à cristalline"
+  },
+  {
+    nom: "Pumice (Ponce)",
+    type: "Ignée",
+    durete: 6,
+    couleur: "Blanc / Gris clair",
+    usage: "Abrasif, cosmétique, légèreté",
+    composition: "Verre volcanique bulleux",
+    formation: "Solidification de lave très gazeuse lors d'éruptions explosives",
+    curiosite: "La pierre ponce est la seule roche capable de flotter sur l'eau.",
+    lieu: "Islande, Italie, Grèce",
+    texture: "Poreuse et bulleuse"
+  }
+];
+
+// ── State ─────────────────────────────────────────────────────────────────────
+let sortCol = 'nom';
+let sortDir = 'asc';
+let currentTab = 'tableau';
+let selectedRow = null;
+
+// Quiz state
+let quizItems = [];
+let quizIndex = 0;
+let quizScore = 0;
+let quizAnswered = false;
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+function badge(type) {
+  const cls = {
+    'Ignée': 'badge-ignee',
+    'Sédimentaire': 'badge-sedimentaire',
+    'Métamorphique': 'badge-metamorphique'
+  }[type] || '';
+  return `<span class="badge ${cls}">${type}</span>`;
+}
+
+function hardnessBar(h) {
+  const pct = (h / 10) * 100;
+  return `<div class="hardness-bar">
+    <div class="bar" style="width:${pct * 1.2}px; max-width:120px;"></div>
+    <span>${h}</span>
+  </div>`;
+}
+
+function getFiltered() {
+  const q = document.getElementById('searchInput').value.toLowerCase();
+  const type = document.getElementById('typeFilter').value;
+  const hard = document.getElementById('hardnessFilter').value;
+
+  return data.filter(r => {
+    const matchQ = !q || r.nom.toLowerCase().includes(q) || r.usage.toLowerCase().includes(q) || r.couleur.toLowerCase().includes(q);
+    const matchT = !type || r.type === type;
+    let matchH = true;
+    if (hard) {
+      const [lo, hi] = hard.split('-').map(Number);
+      matchH = r.durete >= lo && r.durete <= hi;
+    }
+    return matchQ && matchT && matchH;
+  });
+}
+
+function getSorted(arr) {
+  return [...arr].sort((a, b) => {
+    let av = a[sortCol], bv = b[sortCol];
+    if (typeof av === 'string') av = av.toLowerCase();
+    if (typeof bv === 'string') bv = bv.toLowerCase();
+    if (av < bv) return sortDir === 'asc' ? -1 : 1;
+    if (av > bv) return sortDir === 'asc' ? 1 : -1;
+    return 0;
+  });
+}
+
+// ── Render table ──────────────────────────────────────────────────────────────
+function renderTable() {
+  const filtered = getSorted(getFiltered());
+  const tbody = document.getElementById('tableBody');
+  const noRes = document.getElementById('noResults');
+
+  // Update sort icons
+  document.querySelectorAll('thead th[data-col]').forEach(th => {
+    th.classList.remove('asc', 'desc');
+    if (th.dataset.col === sortCol) th.classList.add(sortDir);
+  });
+
+  tbody.innerHTML = '';
+  if (filtered.length === 0) {
+    noRes.style.display = 'block';
+    updateStats(filtered);
+    return;
+  }
+  noRes.style.display = 'none';
+
+  filtered.forEach(r => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td><strong>${r.nom}</strong></td>
+      <td>${badge(r.type)}</td>
+      <td>${hardnessBar(r.durete)}</td>
+      <td>${r.couleur}</td>
+      <td>${r.usage}</td>
+    `;
+    tr.addEventListener('click', () => showDetail(r, tr));
+    tbody.appendChild(tr);
+  });
+
+  updateStats(filtered);
+}
+
+function sortBy(col) {
+  if (sortCol === col) sortDir = sortDir === 'asc' ? 'desc' : 'asc';
+  else { sortCol = col; sortDir = 'asc'; }
+  renderTable();
+}
+
+// ── Stats bar ─────────────────────────────────────────────────────────────────
+function updateStats(filtered) {
+  const types = { 'Ignée': 0, 'Sédimentaire': 0, 'Métamorphique': 0 };
+  filtered.forEach(r => types[r.type]++);
+  const avgH = filtered.length ? (filtered.reduce((s, r) => s + r.durete, 0) / filtered.length).toFixed(1) : '–';
+
+  document.getElementById('statsBar').innerHTML = `
+    <div class="stat-card"><div class="num">${filtered.length}</div><div class="lbl">Résultats</div></div>
+    <div class="stat-card"><div class="num">${types['Ignée']}</div><div class="lbl">Ignées</div></div>
+    <div class="stat-card"><div class="num">${types['Sédimentaire']}</div><div class="lbl">Sédimentaires</div></div>
+    <div class="stat-card"><div class="num">${types['Métamorphique']}</div><div class="lbl">Métamorphiques</div></div>
+    <div class="stat-card"><div class="num">${avgH}</div><div class="lbl">Dureté moy.</div></div>
+  `;
+}
+
+// ── Detail panel ──────────────────────────────────────────────────────────────
+function showDetail(r, tr) {
+  if (selectedRow) selectedRow.classList.remove('selected');
+  selectedRow = tr;
+  tr.classList.add('selected');
+
+  document.getElementById('detailName').textContent = r.nom;
+  document.getElementById('detailGrid').innerHTML = `
+    <div class="detail-item"><label>Type</label><p>${r.type}</p></div>
+    <div class="detail-item"><label>Dureté (Mohs)</label><p>${r.durete} / 10</p></div>
+    <div class="detail-item"><label>Couleur</label><p>${r.couleur}</p></div>
+    <div class="detail-item"><label>Texture</label><p>${r.texture}</p></div>
+    <div class="detail-item"><label>Composition</label><p>${r.composition}</p></div>
+    <div class="detail-item"><label>Usage principal</label><p>${r.usage}</p></div>
+    <div class="detail-item"><label>Lieux d'origine</label><p>${r.lieu}</p></div>
+    <div class="detail-item full"><label>Formation</label><p>${r.formation}</p></div>
+    <div class="detail-item full"><label>Le saviez-vous ?</label><p>💡 ${r.curiosite}</p></div>
+  `;
+
+  const panel = document.getElementById('detailPanel');
+  panel.classList.add('visible');
+  panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function closeDetail() {
+  document.getElementById('detailPanel').classList.remove('visible');
+  if (selectedRow) selectedRow.classList.remove('selected');
+  selectedRow = null;
+}
+
+// ── Tabs ──────────────────────────────────────────────────────────────────────
+function switchTab(tab) {
+  currentTab = tab;
+  document.querySelectorAll('.tab-btn').forEach((b, i) => {
+    b.classList.toggle('active', ['tableau', 'quiz'][i] === tab);
+  });
+
+  document.getElementById('tableSection').style.display = tab === 'tableau' ? '' : 'none';
+  document.getElementById('tableControls').style.display = tab === 'tableau' ? '' : 'none';
+  document.getElementById('quizSection').classList.toggle('visible', tab === 'quiz');
+
+  if (tab === 'quiz') startQuiz();
+  else updateStats(getFiltered());
+}
+
+// ── Quiz ──────────────────────────────────────────────────────────────────────
+const quizQuestions = [
+  { field: 'type',      label: q => `Quel est le type de la roche : <strong>${q.nom}</strong> ?`,  answer: q => q.type },
+  { field: 'durete',    label: q => `Quelle est la dureté (Mohs) de : <strong>${q.nom}</strong> ?`, answer: q => String(q.durete) },
+  { field: 'usage',     label: q => `Quel est l'usage principal de : <strong>${q.nom}</strong> ?`,   answer: q => q.usage },
+  { field: 'formation', label: q => `Comment se forme : <strong>${q.nom}</strong> ?`,                answer: q => q.formation.slice(0, 60) + '…' },
+];
+
+function shuffle(arr) { return [...arr].sort(() => Math.random() - 0.5); }
+
+function startQuiz() {
+  quizItems = shuffle(data).slice(0, 8);
+  quizIndex = 0;
+  quizScore = 0;
+  renderQuizQuestion();
+}
+
+function renderQuizQuestion() {
+  if (quizIndex >= quizItems.length) { showQuizResult(); return; }
+
+  const item = quizItems[quizIndex];
+  const qDef = quizQuestions[Math.floor(Math.random() * quizQuestions.length)];
+  const correctAnswer = qDef.answer(item);
+
+  // Build distractors
+  let pool = data.filter(d => d !== item).map(d => qDef.answer(d));
+  pool = [...new Set(pool)].filter(v => v !== correctAnswer);
+  const distractors = shuffle(pool).slice(0, 3);
+  const options = shuffle([correctAnswer, ...distractors]);
+
+  document.getElementById('quizTitle').textContent = 'Quiz Géologie';
+  document.getElementById('quizProgress').textContent = `Question ${quizIndex + 1} / ${quizItems.length}  •  Score : ${quizScore}`;
+  document.getElementById('quizQuestion').innerHTML = qDef.label(item);
+  document.getElementById('quizFeedback').textContent = '';
+  document.getElementById('quizFeedback').className = 'quiz-feedback';
+
+  const optDiv = document.getElementById('quizOptions');
+  optDiv.innerHTML = '';
+  options.forEach(opt => {
+    const btn = document.createElement('button');
+    btn.className = 'quiz-opt';
+    btn.textContent = opt;
+    btn.onclick = () => answerQuiz(btn, opt, correctAnswer, item);
+    optDiv.appendChild(btn);
+  });
+
+  document.getElementById('quizActions').innerHTML = '';
+  quizAnswered = false;
+}
+
+function answerQuiz(btn, chosen, correct, item) {
+  if (quizAnswered) return;
+  quizAnswered = true;
+
+  const fb = document.getElementById('quizFeedback');
+  document.querySelectorAll('.quiz-opt').forEach(b => b.classList.add('disabled'));
+
+  if (chosen === correct) {
+    btn.classList.add('correct');
+    fb.textContent = '✅ Correct !';
+    fb.className = 'quiz-feedback ok';
+    quizScore++;
+  } else {
+    btn.classList.add('wrong');
+    fb.textContent = `❌ Incorrect. Réponse : ${correct}`;
+    fb.className = 'quiz-feedback ko';
+    // highlight correct
+    document.querySelectorAll('.quiz-opt').forEach(b => {
+      if (b.textContent === correct) b.classList.add('correct');
+    });
+  }
+
+  document.getElementById('quizProgress').textContent = `Question ${quizIndex + 1} / ${quizItems.length}  •  Score : ${quizScore}`;
+
+  const acts = document.getElementById('quizActions');
+  acts.innerHTML = `<button class="btn" onclick="nextQuestion()">Suivant →</button>`;
+}
+
+function nextQuestion() {
+  quizIndex++;
+  renderQuizQuestion();
+}
+
+function showQuizResult() {
+  const pct = Math.round((quizScore / quizItems.length) * 100);
+  let msg = pct >= 80 ? '🏆 Excellent !' : pct >= 50 ? '👍 Bien joué !' : '📚 Continuez à apprendre !';
+  document.getElementById('quizTitle').textContent = 'Résultat final';
+  document.getElementById('quizProgress').textContent = '';
+  document.getElementById('quizQuestion').innerHTML =
+    `<div class="quiz-score">${quizScore} / ${quizItems.length} — ${pct}%</div>${msg}`;
+  document.getElementById('quizOptions').innerHTML = '';
+  document.getElementById('quizFeedback').textContent = '';
+  document.getElementById('quizActions').innerHTML = `
+    <button class="btn" onclick="startQuiz()">Recommencer</button>
+    <button class="btn secondary" onclick="switchTab('tableau')">Revoir le tableau</button>
+  `;
+
+  // Update stats with all data when showing results
+  updateStats(data);
+}
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+renderTable();
+</script>
+</body>
+</html>
